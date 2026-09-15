@@ -1,0 +1,23 @@
+{
+  "name": "Crate",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "crate",
+  "workspaceFolder": "/app",
+  "forwardPorts": [6080],
+  "portsAttributes": {
+    "6080": {
+      "label": "Crate GUI (noVNC)",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "uv sync --extra ml --extra gui",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff"
+      ]
+    }
+  },
+  "remoteUser": "root"
+}

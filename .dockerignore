@@ -1,0 +1,11 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.git
+.gitignore
+docker-data
+beats
+*.md
+!README.md
+.DS_Store

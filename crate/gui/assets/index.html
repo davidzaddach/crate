@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crate</title>
+  <link rel="icon" href="logo.png" type="image/png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <img src="logo.png" alt="" class="brand-logo" width="28" height="28">
+          <span class="brand-name">Crate</span>
+        </div>
+        <nav class="nav-tabs">
+          <button id="nav-library" class="nav-tab active">Library</button>
+          <button id="nav-albums" class="nav-tab">Albums</button>
+        </nav>
+      </div>
+      <div id="result-count" class="result-count"></div>
+    </header>
+
+    <main id="main-content" class="main-content">
+    <div id="empty-state" class="empty-state hidden">
+      <div class="empty-card">
+        <img src="logo.png" alt="Crate" class="empty-logo" width="80" height="80">
+        <h1>Import your beat library</h1>
+        <p>Choose a folder with MP3, WAV, or FLAC files. Crate indexes metadata into a local database — your files stay untouched.</p>
+        <button id="choose-folder-btn" class="btn btn-primary">Choose Folder</button>
+        <div id="import-progress" class="import-progress hidden">
+          <div class="import-file" id="import-current"></div>
+          <div class="progress-bar"><div id="import-bar" class="progress-fill"></div></div>
+          <div class="import-meta" id="import-meta"></div>
+        </div>
+        <div id="import-error" class="import-error hidden"></div>
+        <div id="import-done" class="import-done hidden"></div>
+      </div>
+    </div>
+
+    <div id="library-view" class="main-view hidden">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <h2>Filters</h2>
+          <button id="clear-filters" class="btn btn-ghost btn-small">Clear</button>
+        </div>
+        <label class="filter-label">
+          <input type="checkbox" id="filter-favorite"> Favorites only
+        </label>
+        <div class="filter-group">
+          <span class="filter-title">BPM</span>
+          <div class="bpm-row">
+            <input type="number" id="bpm-min" placeholder="Min" min="0" max="300">
+            <span>–</span>
+            <input type="number" id="bpm-max" placeholder="Max" min="0" max="300">
+          </div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-title">Key</span>
+          <select id="filter-key"><option value="">Any key</option></select>
+        </div>
+        <div class="filter-group">
+          <span class="filter-title">Genre</span>
+          <div id="genre-chips" class="chips"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-title">Mood</span>
+          <div id="mood-chips" class="chips"></div>
+        </div>
+        <button id="import-more-btn" class="btn btn-secondary btn-block">Import Folder</button>
+      </aside>
+      <section class="library">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-play"></th>
+                <th>Track Name</th>
+                <th>BPM</th>
+                <th>Key</th>
+                <th>Genre</th>
+                <th>Mood</th>
+                <th class="col-star"></th>
+                <th class="col-add"></th>
+              </tr>
+            </thead>
+            <tbody id="track-table-body"></tbody>
+          </table>
+        </div>
+        <div id="library-error" class="library-error hidden"></div>
+      </section>
+    </div>
+
+    <div id="albums-view" class="albums-view hidden">
+      <aside class="albums-sidebar">
+        <div class="sidebar-header">
+          <h2>Albums</h2>
+          <button id="new-album-btn" class="btn btn-ghost btn-small">+ New</button>
+        </div>
+        <div id="album-list" class="album-list"></div>
+      </aside>
+      <section class="album-main">
+        <div id="album-empty" class="album-empty">
+          <p>Select an album or create a new one.</p>
+        </div>
+        <div id="album-detail" class="album-detail hidden">
+          <div class="album-header">
+            <div class="album-header-fields">
+              <input type="text" id="album-name" class="album-title-input" placeholder="Album name">
+              <input type="text" id="album-artist" class="album-sub-input" placeholder="Artist (optional)">
+              <input type="text" id="album-notes" class="album-sub-input" placeholder="Notes (optional)">
+            </div>
+          </div>
+          <div id="album-tracklist" class="album-tracklist"></div>
+        </div>
+      </section>
+    </div>
+    </main>
+
+    <footer class="player" id="player">
+      <div class="player-track" id="player-track">No track selected</div>
+      <div class="player-controls">
+        <button id="play-btn" class="btn btn-icon" disabled aria-label="Play">▶</button>
+        <input type="range" id="seek" min="0" max="100" value="0" disabled>
+        <span id="time-display" class="time-display">0:00 / 0:00</span>
+        <span class="volume-label">Vol</span>
+        <input type="range" id="volume" min="0" max="100" value="85">
+      </div>
+      <audio id="audio" preload="none"></audio>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 id="modal-title">Create album</h3>
+      <p id="modal-track-name" class="modal-track-name"></p>
+      <input type="text" id="modal-album-name" class="modal-input" placeholder="Album name">
+      <input type="text" id="modal-album-artist" class="modal-input" placeholder="Artist (optional)">
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-secondary">Cancel</button>
+        <button id="modal-confirm" class="btn btn-primary">Create &amp; add</button>
+      </div>
+      <div id="modal-error" class="import-error hidden"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

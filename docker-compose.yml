@@ -1,0 +1,45 @@
+services:
+  crate:
+    build: .
+    ports:
+      - "6080:6080"
+    environment:
+      CRATE_DOCKER: "1"
+      CRATE_DATA_DIR: /data
+      CRATE_BEATS_DIR: /beats
+    volumes:
+      - crate-data:/data
+      - ${BEATS_PATH:-./beats}:/beats:ro
+    shm_size: "1gb"
+    restart: unless-stopped
+
+  crate-dev:
+    build: .
+    profiles: ["dev"]
+    ports:
+      - "6080:6080"
+    environment:
+      CRATE_DOCKER: "1"
+      CRATE_DATA_DIR: /data
+      CRATE_BEATS_DIR: /beats
+    volumes:
+      - crate-data:/data
+      - ${BEATS_PATH:-./beats}:/beats:ro
+      - .:/app
+    shm_size: "1gb"
+    command: ["gui"]
+
+  crate-scan:
+    build: .
+    profiles: ["cli"]
+    environment:
+      CRATE_DATA_DIR: /data
+      CRATE_BEATS_DIR: /beats
+    volumes:
+      - crate-data:/data
+      - ${BEATS_PATH:-./beats}:/beats:ro
+    entrypoint: ["/entrypoint.sh", "scan"]
+    command: []
+
+volumes:
+  crate-data:

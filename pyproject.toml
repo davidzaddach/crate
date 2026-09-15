@@ -1,0 +1,34 @@
+[project]
+name = "crate"
+version = "0.1.0"
+description = "Crate — dig through your music library. Local beat intelligence for producers."
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "essentia",
+    "mutagen",
+    "numpy",
+    "typer",
+    "rich",
+]
+
+[project.optional-dependencies]
+ml = ["essentia-tensorflow"]
+gui = [
+    "pywebview",
+    "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+crate = "crate.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["crate"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"crate/gui/assets" = "crate/gui/assets"
