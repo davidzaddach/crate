@@ -6,6 +6,11 @@ import json
 import sqlite3
 from dataclasses import dataclass
 
+SORT_COLUMNS = {
+    "display_name": "display_name COLLATE NOCASE",
+    "file_mtime": "file_mtime",
+}
+
 
 @dataclass
 class QueryFilters:
@@ -15,8 +20,11 @@ class QueryFilters:
     scale: str | None = None
     genre: str | None = None
     mood: str | None = None
+    format: str | None = None
     missing: str | None = None
     favorite: bool | None = None
+    sort_by: str | None = None
+    sort_dir: str = "asc"
     limit: int | None = None
     offset: int | None = None
 
@@ -31,6 +39,8 @@ class TrackRow:
     moods: list[str]
     metadata_source: str
     path: str
+    format: str = ""
+    file_mtime: float | None = None
     favorite: bool = False
 
 
@@ -75,6 +85,10 @@ def _build_where(filters: QueryFilters) -> tuple[str, list[object]]:
         clauses.append("LOWER(moods) LIKE ?")
         params.append(f"%{filters.mood.lower()}%")
 
+    if filters.format:
+        clauses.append("LOWER(format) = LOWER(?)")
+        params.append(filters.format)
+
     if filters.missing == "bpm":
         clauses.append("(bpm IS NULL OR bpm <= 0)")
     elif filters.missing == "key":
@@ -89,6 +103,13 @@ def _build_where(filters: QueryFilters) -> tuple[str, list[object]]:
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     return where, params
+
+
+def _build_order(filters: QueryFilters) -> str:
+    sort_by = filters.sort_by if filters.sort_by in SORT_COLUMNS else "display_name"
+    column = SORT_COLUMNS[sort_by]
+    direction = "DESC" if filters.sort_dir.lower() == "desc" else "ASC"
+    return f"ORDER BY {column} {direction}"
 
 
 def count_query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> int:
@@ -110,6 +131,8 @@ def row_to_track(row: sqlite3.Row) -> TrackRow:
         moods=json.loads(row["moods"] or "[]"),
         metadata_source=row["metadata_source"],
         path=row["path"],
+        format=row["format"] or "",
+        file_mtime=float(row["file_mtime"]) if row["file_mtime"] is not None else None,
         favorite=bool(row["favorite"]),
     )
 
@@ -119,12 +142,13 @@ def query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> list[TrackR
     limit_sql = f"LIMIT {int(filters.limit)}" if filters.limit else ""
     offset_sql = f"OFFSET {int(filters.offset)}" if filters.offset else ""
 
+    order = _build_order(filters)
     sql = f"""
         SELECT id, path, display_name, bpm, key, scale, genres, moods,
-               metadata_source, favorite
+               metadata_source, format, file_mtime, favorite
         FROM tracks
         {where}
-        ORDER BY display_name COLLATE NOCASE
+        {order}
         {limit_sql}
         {offset_sql}
     """

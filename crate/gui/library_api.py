@@ -25,13 +25,23 @@ from crate.index.albums import (
 from crate.index.db import (
     connect,
     count_tracks,
+    get_beats_path,
     get_db_path,
     get_filter_options,
     get_track_by_id,
+    set_beats_path,
     set_favorite,
 )
 from crate.index.importer import import_folder
 from crate.search.filter import QueryFilters, count_query_tracks, query_tracks, row_to_track
+
+
+def _format_file_date(file_mtime: float | None) -> str:
+    if file_mtime is None:
+        return ""
+    from datetime import datetime
+
+    return datetime.fromtimestamp(file_mtime).strftime("%d.%m.%Y")
 
 
 def _track_to_dict(track) -> dict[str, Any]:
@@ -46,6 +56,8 @@ def _track_to_dict(track) -> dict[str, Any]:
         "mood": ", ".join(track.moods[:2]) if track.moods else "",
         "favorite": track.favorite,
         "metadata_source": track.metadata_source,
+        "created_date": _format_file_date(track.file_mtime),
+        "file_mtime": track.file_mtime,
     }
 
 
@@ -83,6 +95,7 @@ class LibraryApi:
     def get_app_state(self) -> dict[str, Any]:
         conn = connect(self._db_path)
         total = count_tracks(conn)
+        beats_path = get_beats_path(conn)
         active_id = db_get_active_album_id(conn)
         active_album = None
         if active_id is not None:
@@ -99,6 +112,8 @@ class LibraryApi:
             "track_count": total,
             "audio_port": self._audio_port,
             "active_album": active_album,
+            "beats_path": beats_path,
+            "needs_folder_prompt": total == 0 and beats_path is None,
         }
 
     def get_filter_options(self) -> dict[str, list[str]]:
@@ -148,6 +163,13 @@ class LibraryApi:
         return None
 
     def start_import(self, folder_path: str, no_ml: bool = False) -> dict[str, Any]:
+        root = Path(folder_path).expanduser()
+        if not root.is_dir():
+            return {"ok": False, "error": f"Folder not found: {root}"}
+
+        conn = connect(self._db_path)
+        set_beats_path(conn, str(root))
+
         with self._import_lock:
             if self._import_state["running"]:
                 return {"ok": False, "error": "Import already running"}
@@ -291,7 +313,10 @@ class LibraryApi:
             key=data.get("key") or None,
             genre=data.get("genre") or None,
             mood=data.get("mood") or None,
+            format=data.get("format") or None,
             favorite=True if data.get("favorite") else None,
+            sort_by=data.get("sort_by") or None,
+            sort_dir=str(data.get("sort_dir") or "asc"),
             limit=int(data.get("limit") or 500),
             offset=int(data.get("offset") or 0),
         )

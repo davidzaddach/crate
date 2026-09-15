@@ -8,10 +8,12 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from crate.index.scanner import normalize_file_format
 from crate.models.track_metadata import TrackMetadata
 
 DEFAULT_CRATE_DIR = Path.home() / ".crate"
 DEFAULT_DB_PATH = DEFAULT_CRATE_DIR / "library.db"
+BEATS_PATH_KEY = "beats_path"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -33,7 +35,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     fields_from_analysis TEXT NOT NULL DEFAULT '[]',
     analyzed_at TEXT,
     imported_at TEXT NOT NULL,
-    file_mtime REAL NOT NULL
+    file_mtime REAL NOT NULL,
+    format TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_bpm ON tracks(bpm);
 CREATE INDEX IF NOT EXISTS idx_tracks_key ON tracks(key, scale);
@@ -193,6 +196,26 @@ def _migrate_album_tracklist(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_track_format(conn: sqlite3.Connection) -> None:
+    cols = _table_columns(conn, "tracks")
+    if not cols:
+        return
+    if "format" not in cols:
+        conn.execute("ALTER TABLE tracks ADD COLUMN format TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    rows = conn.execute(
+        "SELECT id, path FROM tracks WHERE format IS NULL OR format = ''"
+    ).fetchall()
+    if not rows:
+        return
+    for row in rows:
+        fmt = normalize_file_format(row["path"])
+        conn.execute("UPDATE tracks SET format = ? WHERE id = ?", (fmt, row["id"]))
+    conn.commit()
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tracks_format ON tracks(format)")
+    conn.commit()
+
+
 def get_crate_dir() -> Path:
     data_dir = os.environ.get("CRATE_DATA_DIR")
     if data_dir:
@@ -212,6 +235,7 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(_SCHEMA)
     _migrate_album_tracklist(conn)
+    _migrate_track_format(conn)
     return conn
 
 
@@ -228,6 +252,7 @@ def upsert_track(conn: sqlite3.Connection, meta: TrackMetadata, file_mtime: floa
     imported_at = datetime.now(timezone.utc).isoformat()
     analyzed_at = meta.analyzed_at.isoformat() if meta.analyzed_at else None
     status = "done" if meta.bpm or meta.key or meta.genres or meta.moods else "failed"
+    file_format = meta.format or normalize_file_format(meta.path)
 
     conn.execute(
         """
@@ -235,8 +260,8 @@ def upsert_track(conn: sqlite3.Connection, meta: TrackMetadata, file_mtime: floa
             path, display_name, bpm, key, scale, key_strength,
             genres, moods, instruments, metadata_source,
             fields_from_tags, fields_from_analysis,
-            analysis_status, analyzed_at, imported_at, file_mtime
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            analysis_status, analyzed_at, imported_at, file_mtime, format
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(path) DO UPDATE SET
             display_name = excluded.display_name,
             bpm = excluded.bpm,
@@ -252,7 +277,8 @@ def upsert_track(conn: sqlite3.Connection, meta: TrackMetadata, file_mtime: floa
             analysis_status = excluded.analysis_status,
             analyzed_at = excluded.analyzed_at,
             imported_at = excluded.imported_at,
-            file_mtime = excluded.file_mtime
+            file_mtime = excluded.file_mtime,
+            format = excluded.format
         """,
         (
             meta.path,
@@ -271,6 +297,7 @@ def upsert_track(conn: sqlite3.Connection, meta: TrackMetadata, file_mtime: floa
             analyzed_at,
             imported_at,
             file_mtime,
+            file_format,
         ),
     )
     conn.commit()
@@ -299,6 +326,28 @@ def set_favorite(conn: sqlite3.Connection, track_id: int, favorite: bool) -> boo
     )
     conn.commit()
     return cur.rowcount > 0
+
+
+def get_beats_path(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (BEATS_PATH_KEY,)
+    ).fetchone()
+    if row is None:
+        return None
+    value = (row["value"] or "").strip()
+    return value or None
+
+
+def set_beats_path(conn: sqlite3.Connection, path: str) -> None:
+    resolved = str(Path(path).expanduser().resolve())
+    conn.execute(
+        """
+        INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (BEATS_PATH_KEY, resolved),
+    )
+    conn.commit()
 
 
 def get_filter_options(conn: sqlite3.Connection) -> dict[str, list[str]]:

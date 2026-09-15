@@ -9,7 +9,8 @@ Independent from [beats-cli](../beats-cli/) (Beat Analyzer) — that tool stays 
 ## Setup
 
 ```bash
-cd "/Users/zadd003/Documents/Repositories/Beats Apps/crate"
+git clone https://github.com/<dein-user>/crate.git
+cd crate
 uv sync --extra ml --extra gui
 ```
 

@@ -109,6 +109,7 @@ def query(
     key: str | None = typer.Option(None, "--key", help='e.g. "A minor"'),
     genre: str | None = typer.Option(None, "--genre"),
     mood: str | None = typer.Option(None, "--mood"),
+    format: str | None = typer.Option(None, "--format", help="File format, e.g. wav or mp3"),
     favorite: bool = typer.Option(False, "--favorite", help="Only favorites"),
     limit: int | None = typer.Option(None, "--limit"),
 ) -> None:
@@ -128,6 +129,7 @@ def query(
         key=key,
         genre=genre,
         mood=mood,
+        format=format,
         favorite=True if favorite else None,
         limit=limit,
     )

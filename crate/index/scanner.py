@@ -8,6 +8,11 @@ from pathlib import Path
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".opus", ".aiff"}
 
 
+def normalize_file_format(path: Path | str) -> str:
+    """Return lowercase file extension without dot, e.g. wav, mp3."""
+    return Path(path).suffix.lower().lstrip(".")
+
+
 @dataclass
 class ScannedTrack:
     path: Path

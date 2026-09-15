@@ -13,6 +13,7 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeEl
 
 from crate.analysis.analyzer import AnalysisResult, analyze_bpm_key, analyze_genre_mood
 from crate.index.db import connect, upsert_track
+from crate.index.scanner import normalize_file_format
 from crate.models.track_metadata import TrackMetadata
 
 console = Console()
@@ -30,6 +31,7 @@ def track_metadata_from_row(row: sqlite3.Row) -> TrackMetadata:
     return TrackMetadata(
         path=row["path"],
         display_name=row["display_name"],
+        format=row["format"] or normalize_file_format(row["path"]),
         bpm=row["bpm"],
         key=row["key"] or "",
         scale=row["scale"] or "",

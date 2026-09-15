@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from crate.analysis.analyzer import AnalysisResult, analyze_bpm_key, analyze_genre_mood
+from crate.index.scanner import normalize_file_format
 from crate.metadata.read_tags import FileTags, read_tags
 from crate.models.track_metadata import TrackMetadata
 
@@ -74,6 +75,7 @@ def import_track_metadata(
     meta = TrackMetadata(
         path=str(path),
         display_name=path.name,
+        format=normalize_file_format(path),
         fields_from_tags=[],
         fields_from_analysis=[],
     )

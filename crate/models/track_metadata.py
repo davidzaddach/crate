@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 class TrackMetadata:
     path: str
     display_name: str
+    format: str = ""
     bpm: int | None = None
     key: str = ""
     scale: str = ""

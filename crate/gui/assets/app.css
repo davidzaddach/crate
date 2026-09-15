@@ -107,6 +107,15 @@ body { overflow: hidden; }
   background: var(--surface);
   padding: 16px;
   overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-filters {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
 }
 .sidebar-header {
   display: flex;
@@ -133,6 +142,11 @@ body { overflow: hidden; }
 .bpm-row input { width: 72px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips-scroll {
+  max-height: 72px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
 .chip {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -162,6 +176,18 @@ thead th {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border-bottom: 1px solid var(--border);
+}
+thead th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+thead th.sortable:hover { color: var(--text); }
+thead th.sort-active { color: var(--accent); }
+.col-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
 }
 tbody td {
   padding: 10px 12px;

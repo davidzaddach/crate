@@ -46,9 +46,14 @@
           <h2>Filters</h2>
           <button id="clear-filters" class="btn btn-ghost btn-small">Clear</button>
         </div>
+        <div class="sidebar-filters">
         <label class="filter-label">
           <input type="checkbox" id="filter-favorite"> Favorites only
         </label>
+        <div class="filter-group">
+          <span class="filter-title">Format</span>
+          <div id="format-chips" class="chips"></div>
+        </div>
         <div class="filter-group">
           <span class="filter-title">BPM</span>
           <div class="bpm-row">
@@ -63,11 +68,12 @@
         </div>
         <div class="filter-group">
           <span class="filter-title">Genre</span>
-          <div id="genre-chips" class="chips"></div>
+          <div id="genre-chips" class="chips chips-scroll"></div>
         </div>
         <div class="filter-group">
           <span class="filter-title">Mood</span>
-          <div id="mood-chips" class="chips"></div>
+          <div id="mood-chips" class="chips chips-scroll"></div>
+        </div>
         </div>
         <button id="import-more-btn" class="btn btn-secondary btn-block">Import Folder</button>
       </aside>
@@ -77,11 +83,12 @@
             <thead>
               <tr>
                 <th class="col-play"></th>
-                <th>Track Name</th>
+                <th class="sortable" data-sort="display_name">Track Name</th>
                 <th>BPM</th>
                 <th>Key</th>
                 <th>Genre</th>
                 <th>Mood</th>
+                <th class="sortable" data-sort="file_mtime">Date</th>
                 <th class="col-star"></th>
                 <th class="col-add"></th>
               </tr>

@@ -17,19 +17,21 @@ from crate.index.albums import (
     set_active_album_id,
 )
 from crate.index.db import connect
+from crate.index.scanner import normalize_file_format
 
 
 def _seed_track(conn: sqlite3.Connection, name: str) -> int:
+    path = f"/tmp/{name}"
     cur = conn.execute(
         """
         INSERT INTO tracks (
             path, display_name, bpm, key, scale, genres, moods, instruments,
             metadata_source, fields_from_tags, fields_from_analysis,
-            analysis_status, imported_at, file_mtime
+            analysis_status, imported_at, file_mtime, format
         ) VALUES (?, ?, 140, 'A', 'minor', '[]', '[]', '[]',
-                  'analysis', '[]', '[]', 'done', '2026-01-01', 1.0)
+                  'analysis', '[]', '[]', 'done', '2026-01-01', 1.0, ?)
         """,
-        (f"/tmp/{name}", name),
+        (path, name, normalize_file_format(path)),
     )
     conn.commit()
     return int(cur.lastrowid)

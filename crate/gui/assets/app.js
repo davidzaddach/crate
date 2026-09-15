@@ -2,7 +2,7 @@ const state = {
   view: "library",
   tracks: [],
   selectedId: null,
-  filters: { bpm_min: "", bpm_max: "", key: "", genre: "", mood: "", favorite: false },
+  filters: { bpm_min: "", bpm_max: "", key: "", genre: "", mood: "", format: "", favorite: false },
   filterOptions: { keys: [], genres: [], moods: [] },
   importPoll: null,
   playing: false,
@@ -13,10 +13,17 @@ const state = {
   modalTrackId: null,
   hasTracks: false,
   openDropdown: null,
+  sortBy: "display_name",
+  sortDir: "asc",
 };
 
 const $ = (id) => document.getElementById(id);
 const ALBUM_TRACK_PREFIX = "crate-album-track:";
+const FORMAT_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "wav", label: "WAV" },
+  { value: "mp3", label: "MP3" },
+];
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds)) return "0:00";
@@ -162,8 +169,26 @@ function renderFilterOptions() {
     keySelect.appendChild(opt);
   });
   keySelect.value = state.filters.key;
+  renderFormatChips();
   renderChips("genre-chips", state.filterOptions.genres, state.filters.genre, "genre");
   renderChips("mood-chips", state.filterOptions.moods, state.filters.mood, "mood");
+}
+
+function renderFormatChips() {
+  const container = $("format-chips");
+  container.innerHTML = "";
+  FORMAT_OPTIONS.forEach(({ value, label }) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip" + (state.filters.format === value ? " active" : "");
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      state.filters.format = value;
+      renderFormatChips();
+      loadTracks();
+    });
+    container.appendChild(btn);
+  });
 }
 
 function addButtonLabel() {
@@ -339,6 +364,11 @@ function renderTracks() {
       return td;
     });
 
+    const dateTd = document.createElement("td");
+    dateTd.className = "col-date";
+    dateTd.textContent = track.created_date || "—";
+    dateTd.addEventListener("click", () => selectTrack(track.id));
+
     const starTd = document.createElement("td");
     starTd.className = "col-star";
     const star = document.createElement("button");
@@ -362,6 +392,7 @@ function renderTracks() {
     tr.appendChild(playTd);
     tr.appendChild(nameTd);
     metaTds.forEach((td) => tr.appendChild(td));
+    tr.appendChild(dateTd);
     tr.appendChild(starTd);
     tr.appendChild(addTd);
     tbody.appendChild(tr);
@@ -377,7 +408,10 @@ async function loadTracks() {
       key: state.filters.key || null,
       genre: state.filters.genre || null,
       mood: state.filters.mood || null,
+      format: state.filters.format || null,
       favorite: state.filters.favorite,
+      sort_by: state.sortBy,
+      sort_dir: state.sortDir,
     });
     state.tracks = payload.tracks;
     updateResultCount(payload.total);
@@ -388,7 +422,7 @@ async function loadTracks() {
 }
 
 function clearFilters() {
-  state.filters = { bpm_min: "", bpm_max: "", key: "", genre: "", mood: "", favorite: false };
+  state.filters = { bpm_min: "", bpm_max: "", key: "", genre: "", mood: "", format: "", favorite: false };
   $("bpm-min").value = "";
   $("bpm-max").value = "";
   $("filter-key").value = "";
@@ -426,6 +460,13 @@ async function pollImport() {
 }
 
 async function chooseFolderAndImport() {
+  const folder = await api("choose_folder");
+  if (!folder) return;
+  $("import-progress").classList.remove("hidden");
+  await startImport(folder);
+}
+
+async function promptInitialFolder() {
   const folder = await api("choose_folder");
   if (!folder) return;
   $("import-progress").classList.remove("hidden");
@@ -685,9 +726,41 @@ async function initApp() {
   if (state.hasTracks) {
     state.filterOptions = await api("get_filter_options");
     renderFilterOptions();
+  } else {
+    renderFormatChips();
   }
   if (state.view === "albums") await loadAlbums();
   else if (state.hasTracks) await loadTracks();
+  return appState;
+}
+
+function updateSortHeaders() {
+  document.querySelectorAll("thead th.sortable").forEach((th) => {
+    const column = th.dataset.sort;
+    const active = column === state.sortBy;
+    th.classList.toggle("sort-active", active);
+    const arrow = active ? (state.sortDir === "asc" ? " ↑" : " ↓") : "";
+    const label = column === "file_mtime" ? "Date" : "Track Name";
+    th.textContent = label + arrow;
+  });
+}
+
+function setSort(column) {
+  if (state.sortBy === column) {
+    state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+  } else {
+    state.sortBy = column;
+    state.sortDir = column === "file_mtime" ? "desc" : "asc";
+  }
+  updateSortHeaders();
+  loadTracks();
+}
+
+function bindSortHeaders() {
+  document.querySelectorAll("thead th.sortable").forEach((th) => {
+    th.addEventListener("click", () => setSort(th.dataset.sort));
+  });
+  updateSortHeaders();
 }
 
 function bindFilters() {
@@ -700,6 +773,7 @@ function bindFilters() {
 
 window.addEventListener("pywebviewready", async () => {
   bindPlayer();
+  bindSortHeaders();
   bindFilters();
   bindAlbumFields();
   initAlbumTracklistDnd();
@@ -714,5 +788,8 @@ window.addEventListener("pywebviewready", async () => {
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".add-split")) closeAllDropdowns();
   });
-  await initApp();
+  const appState = await initApp();
+  if (appState.needs_folder_prompt) {
+    await promptInitialFolder();
+  }
 });
