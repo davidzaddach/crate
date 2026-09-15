@@ -12,6 +12,7 @@ import webview
 from crate.gui.audio_server import start_audio_server
 from crate.index.albums import (
     add_track_to_album as db_add_track_to_album,
+    add_tracks_to_album as db_add_tracks_to_album,
     album_label,
     create_album as db_create_album,
     get_active_album_id as db_get_active_album_id,
@@ -25,12 +26,17 @@ from crate.index.albums import (
 from crate.index.db import (
     connect,
     count_tracks,
+    delete_tracks as db_delete_tracks,
+    restore_tracks as db_restore_tracks,
     get_beats_path,
     get_db_path,
+    get_gui_settings,
+    set_gui_settings,
     get_filter_options,
     get_track_by_id,
     set_beats_path,
     set_favorite,
+    set_track_notes,
 )
 from crate.index.importer import import_folder
 from crate.search.filter import QueryFilters, count_query_tracks, query_tracks, row_to_track
@@ -58,6 +64,9 @@ def _track_to_dict(track) -> dict[str, Any]:
         "metadata_source": track.metadata_source,
         "created_date": _format_file_date(track.file_mtime),
         "file_mtime": track.file_mtime,
+        "format": (track.format or "").upper(),
+        "formats": track.formats or ([(track.format or "").upper()] if track.format else []),
+        "notes": track.notes or "",
     }
 
 
@@ -114,7 +123,17 @@ class LibraryApi:
             "active_album": active_album,
             "beats_path": beats_path,
             "needs_folder_prompt": total == 0 and beats_path is None,
+            "gui_settings": get_gui_settings(conn),
         }
+
+    def save_gui_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
+        conn = connect(self._db_path)
+        current = get_gui_settings(conn)
+        if not isinstance(settings, dict):
+            return {"ok": False, "error": "Invalid settings"}
+        current.update(settings)
+        set_gui_settings(conn, current)
+        return {"ok": True}
 
     def get_filter_options(self) -> dict[str, list[str]]:
         conn = connect(self._db_path)
@@ -139,6 +158,34 @@ class LibraryApi:
         data = _track_to_dict(track)
         data["audio_url"] = f"http://127.0.0.1:{self._audio_port}/audio/{track_id}"
         return data
+
+    def delete_tracks(self, track_ids: list[int]) -> dict[str, Any]:
+        if not track_ids:
+            return {"ok": False, "error": "No tracks selected"}
+        conn = connect(self._db_path)
+        result = db_delete_tracks(conn, track_ids)
+        return {"ok": True, **result}
+
+    def restore_tracks(self, snapshots: list[dict[str, Any]]) -> dict[str, Any]:
+        if not snapshots:
+            return {"ok": False, "error": "Nothing to restore"}
+        conn = connect(self._db_path)
+        result = db_restore_tracks(conn, snapshots)
+        return {"ok": True, **result}
+
+    def set_track_notes(self, track_id: int, notes: str) -> dict[str, Any]:
+        conn = connect(self._db_path)
+        if get_track_by_id(conn, track_id) is None:
+            return {"ok": False, "error": "Track not found"}
+        set_track_notes(conn, track_id, notes)
+        return {"ok": True, "notes": notes}
+
+    def set_favorite(self, track_id: int, favorite: bool) -> dict[str, Any]:
+        conn = connect(self._db_path)
+        if get_track_by_id(conn, track_id) is None:
+            return {"ok": False, "error": "Track not found"}
+        set_favorite(conn, track_id, favorite)
+        return {"ok": True, "favorite": favorite}
 
     def toggle_favorite(self, track_id: int) -> dict[str, Any]:
         conn = connect(self._db_path)
@@ -167,9 +214,6 @@ class LibraryApi:
         if not root.is_dir():
             return {"ok": False, "error": f"Folder not found: {root}"}
 
-        conn = connect(self._db_path)
-        set_beats_path(conn, str(root))
-
         with self._import_lock:
             if self._import_state["running"]:
                 return {"ok": False, "error": "Import already running"}
@@ -182,6 +226,9 @@ class LibraryApi:
                 "error": None,
                 "stats": None,
             }
+
+        conn = connect(self._db_path)
+        set_beats_path(conn, str(root))
 
         thread = threading.Thread(
             target=self._run_import,
@@ -269,6 +316,25 @@ class LibraryApi:
         db_set_active_album_id(conn, album_id)
         return {"ok": True, "album": {"id": album["id"], "label": album["label"]}}
 
+    def add_many_to_tracklist(
+        self,
+        album_id: int,
+        track_ids: list[int],
+    ) -> dict[str, Any]:
+        if not track_ids:
+            return {"ok": False, "error": "No tracks selected"}
+        conn = connect(self._db_path)
+        result = db_add_tracks_to_album(conn, album_id, track_ids)
+        if result is None:
+            return {"ok": False, "error": "Album not found"}
+        album = db_get_album(conn, album_id)
+        label = album["label"] if album else album_label("", "")
+        return {
+            "ok": True,
+            "album_label": label,
+            **result,
+        }
+
     def add_to_tracklist(
         self,
         album_id: int,
@@ -317,6 +383,6 @@ class LibraryApi:
             favorite=True if data.get("favorite") else None,
             sort_by=data.get("sort_by") or None,
             sort_dir=str(data.get("sort_dir") or "asc"),
-            limit=int(data.get("limit") or 500),
+            limit=int(data.get("limit")) if data.get("limit") not in (None, "") else None,
             offset=int(data.get("offset") or 0),
         )

@@ -8,12 +8,14 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from crate.index.scanner import normalize_file_format
+from crate.index.scanner import normalize_file_format, normalize_track_title, title_key_sql
+from crate.index.trash import move_to_trash, restore_from_trash
 from crate.models.track_metadata import TrackMetadata
 
 DEFAULT_CRATE_DIR = Path.home() / ".crate"
 DEFAULT_DB_PATH = DEFAULT_CRATE_DIR / "library.db"
 BEATS_PATH_KEY = "beats_path"
+GUI_SETTINGS_KEY = "gui_settings"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -36,7 +38,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     analyzed_at TEXT,
     imported_at TEXT NOT NULL,
     file_mtime REAL NOT NULL,
-    format TEXT NOT NULL DEFAULT ''
+    format TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_bpm ON tracks(bpm);
 CREATE INDEX IF NOT EXISTS idx_tracks_key ON tracks(key, scale);
@@ -223,6 +226,15 @@ def get_crate_dir() -> Path:
     return DEFAULT_CRATE_DIR
 
 
+def _migrate_track_notes(conn: sqlite3.Connection) -> None:
+    cols = _table_columns(conn, "tracks")
+    if not cols:
+        return
+    if "notes" not in cols:
+        conn.execute("ALTER TABLE tracks ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+
+
 def get_db_path() -> Path:
     return get_crate_dir() / "library.db"
 
@@ -236,6 +248,7 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     conn.executescript(_SCHEMA)
     _migrate_album_tracklist(conn)
     _migrate_track_format(conn)
+    _migrate_track_notes(conn)
     return conn
 
 
@@ -319,6 +332,92 @@ def get_track_by_id(conn: sqlite3.Connection, track_id: int) -> sqlite3.Row | No
     return conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
 
 
+def _track_row_to_dict(row: sqlite3.Row) -> dict:
+    return {key: row[key] for key in row.keys()}
+
+
+def delete_tracks(conn: sqlite3.Connection, track_ids: list[int]) -> dict[str, int | list[dict]]:
+    deleted = 0
+    files_trashed = 0
+    snapshots: list[dict] = []
+    for track_id in track_ids:
+        row = get_track_by_id(conn, track_id)
+        if row is None:
+            continue
+        snapshot = _track_row_to_dict(row)
+        path = Path(row["path"])
+        trash_path = move_to_trash(path)
+        if trash_path is not None:
+            snapshot["trash_path"] = trash_path
+            if trash_path:
+                files_trashed += 1
+        conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+        snapshots.append(snapshot)
+        deleted += 1
+    conn.commit()
+    return {"deleted": deleted, "files_trashed": files_trashed, "snapshots": snapshots}
+
+
+def restore_tracks(conn: sqlite3.Connection, snapshots: list[dict]) -> dict[str, int]:
+    restored = 0
+    files_restored = 0
+    max_id = 0
+    for snapshot in snapshots:
+        data = dict(snapshot)
+        trash_path = data.pop("trash_path", None)
+        original_path = Path(data["path"])
+        if trash_path:
+            if restore_from_trash(str(trash_path), original_path):
+                files_restored += 1
+            elif not original_path.is_file():
+                continue
+        elif not original_path.is_file():
+            continue
+
+        cols = list(data.keys())
+        placeholders = ", ".join("?" for _ in cols)
+        col_names = ", ".join(cols)
+        conn.execute(
+            f"INSERT INTO tracks ({col_names}) VALUES ({placeholders})",
+            [data[col] for col in cols],
+        )
+        restored += 1
+        max_id = max(max_id, int(data["id"]))
+
+    if max_id:
+        row = conn.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'tracks'"
+        ).fetchone()
+        current = int(row["seq"]) if row else 0
+        if max_id > current:
+            if row:
+                conn.execute(
+                    "UPDATE sqlite_sequence SET seq = ? WHERE name = 'tracks'",
+                    (max_id,),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO sqlite_sequence (name, seq) VALUES ('tracks', ?)",
+                    (max_id,),
+                )
+
+    conn.commit()
+    return {"restored": restored, "files_restored": files_restored}
+
+
+def set_track_notes(conn: sqlite3.Connection, track_id: int, notes: str) -> bool:
+    row = get_track_by_id(conn, track_id)
+    if row is None:
+        return False
+    title_key = normalize_track_title(row["display_name"])
+    conn.execute(
+        f"UPDATE tracks SET notes = ? WHERE {title_key_sql('display_name')} = ?",
+        (notes, title_key),
+    )
+    conn.commit()
+    return True
+
+
 def set_favorite(conn: sqlite3.Connection, track_id: int, favorite: bool) -> bool:
     cur = conn.execute(
         "UPDATE tracks SET favorite = ? WHERE id = ?",
@@ -346,6 +445,30 @@ def set_beats_path(conn: sqlite3.Connection, path: str) -> None:
         ON CONFLICT(key) DO UPDATE SET value = excluded.value
         """,
         (BEATS_PATH_KEY, resolved),
+    )
+    conn.commit()
+
+
+def get_gui_settings(conn: sqlite3.Connection) -> dict:
+    row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (GUI_SETTINGS_KEY,)
+    ).fetchone()
+    if row is None:
+        return {}
+    try:
+        data = json.loads(row["value"] or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def set_gui_settings(conn: sqlite3.Connection, settings: dict) -> None:
+    conn.execute(
+        """
+        INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (GUI_SETTINGS_KEY, json.dumps(settings)),
     )
     conn.commit()
 

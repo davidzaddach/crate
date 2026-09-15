@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from crate.index.db import connect, upsert_track
-from crate.index.scanner import normalize_file_format
+from crate.index.scanner import normalize_file_format, normalize_track_title
 from crate.models.track_metadata import TrackMetadata
 from crate.search.filter import QueryFilters, count_query_tracks, query_tracks
 
@@ -90,6 +90,47 @@ class FormatFilterTests(unittest.TestCase):
     def test_no_format_filter_returns_all(self) -> None:
         filters = QueryFilters()
         self.assertEqual(count_query_tracks(self.conn, filters), 3)
+
+
+class DedupeByTitleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = connect(Path(self.tmp.name) / "test.db")
+        _seed_track(
+            self.conn,
+            "/beats/My Beat.wav",
+            format="wav",
+            file_mtime=1_700_000_000.0,
+        )
+        conn = self.conn
+        conn.execute(
+            """
+            INSERT INTO tracks (
+                path, display_name, bpm, key, scale, genres, moods, instruments,
+                metadata_source, fields_from_tags, fields_from_analysis,
+                analysis_status, imported_at, file_mtime, format
+            ) VALUES (?, ?, 140, 'A', 'minor', '[]', '[]', '[]',
+                      'analysis', '[]', '[]', 'done', '2026-01-01', ?, 'mp3')
+            """,
+            ("/beats/My Beat.mp3", "My Beat.mp3", 1_800_000_000.0),
+        )
+        conn.commit()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_same_title_returns_one_row_prefers_wav(self) -> None:
+        tracks = query_tracks(self.conn, QueryFilters())
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].format, "wav")
+        self.assertEqual(tracks[0].formats, ["WAV", "MP3"])
+
+    def test_count_dedupes_by_title(self) -> None:
+        self.assertEqual(count_query_tracks(self.conn, QueryFilters()), 1)
+
+    def test_normalize_track_title_strips_extension(self) -> None:
+        self.assertEqual(normalize_track_title("My Beat.wav"), "my beat")
+        self.assertEqual(normalize_track_title("My Beat.mp3"), "my beat")
 
 
 class SortFilterTests(unittest.TestCase):

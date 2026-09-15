@@ -252,6 +252,35 @@ def add_track_to_album(
     }
 
 
+def add_tracks_to_album(
+    conn: sqlite3.Connection,
+    album_id: int,
+    track_ids: list[int],
+) -> dict[str, Any] | None:
+    if conn.execute("SELECT id FROM albums WHERE id = ?", (album_id,)).fetchone() is None:
+        return None
+
+    added = 0
+    skipped = 0
+    album_track_ids: list[int] = []
+    for track_id in track_ids:
+        result = add_track_to_album(conn, album_id, track_id)
+        if result is None:
+            skipped += 1
+        elif result.get("already_exists"):
+            skipped += 1
+        else:
+            added += 1
+            album_track_ids.append(int(result["album_track_id"]))
+
+    return {
+        "added": added,
+        "skipped": skipped,
+        "total": len(track_ids),
+        "album_track_ids": album_track_ids,
+    }
+
+
 def remove_track_from_album(conn: sqlite3.Connection, album_track_id: int) -> bool:
     row = conn.execute(
         "SELECT album_id, position FROM album_tracks WHERE id = ?", (album_track_id,)

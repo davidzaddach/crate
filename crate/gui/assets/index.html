@@ -20,7 +20,10 @@
           <button id="nav-albums" class="nav-tab">Albums</button>
         </nav>
       </div>
-      <div id="result-count" class="result-count"></div>
+      <div class="topbar-right">
+        <button id="undo-btn" type="button" class="btn btn-ghost btn-small hidden" title="Undo (⌘Z)">Undo</button>
+        <div id="result-count" class="result-count"></div>
+      </div>
     </header>
 
     <main id="main-content" class="main-content">
@@ -76,8 +79,20 @@
         </div>
         </div>
         <button id="import-more-btn" class="btn btn-secondary btn-block">Import Folder</button>
+        <div id="filter-sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Filter panel width" tabindex="0"></div>
       </aside>
       <section class="library">
+        <div id="library-selection-bar" class="library-selection-bar hidden">
+          <div class="selection-info">
+            <span id="selection-count" class="selection-count"></span>
+            <span class="selection-hint">Select to act · ▶ to play · Drag / Shift / ⌘</span>
+          </div>
+          <div class="selection-actions">
+            <div id="bulk-add-split" class="add-split"></div>
+            <button id="delete-tracks-btn" type="button" class="btn btn-danger btn-small">Delete</button>
+            <button id="clear-selection-btn" type="button" class="btn btn-ghost btn-small">Clear</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -88,6 +103,7 @@
                 <th>Key</th>
                 <th>Genre</th>
                 <th>Mood</th>
+                <th>Notes</th>
                 <th class="sortable" data-sort="file_mtime">Date</th>
                 <th class="col-star"></th>
                 <th class="col-add"></th>
@@ -129,9 +145,15 @@
     <footer class="player" id="player">
       <div class="player-track" id="player-track">No track selected</div>
       <div class="player-controls">
-        <button id="play-btn" class="btn btn-icon" disabled aria-label="Play">▶</button>
+        <div class="player-transport">
+          <button id="prev-btn" class="btn btn-icon btn-transport" disabled aria-label="Previous track" title="Previous track">⏮</button>
+          <button id="play-btn" class="btn btn-icon" disabled aria-label="Play">▶</button>
+          <button id="next-btn" class="btn btn-icon btn-transport" disabled aria-label="Next track" title="Next track">⏭</button>
+        </div>
         <input type="range" id="seek" min="0" max="100" value="0" disabled>
         <span id="time-display" class="time-display">0:00 / 0:00</span>
+      </div>
+      <div class="player-volume">
         <span class="volume-label">Vol</span>
         <input type="range" id="volume" min="0" max="100" value="85">
       </div>

@@ -13,6 +13,35 @@ def normalize_file_format(path: Path | str) -> str:
     return Path(path).suffix.lower().lstrip(".")
 
 
+_DEDUPE_TITLE_EXTENSIONS = ("wav", "mp3", "flac", "aiff", "aif", "m4a", "ogg", "aac", "opus")
+
+
+def normalize_track_title(display_name: str) -> str:
+    """Normalize a track title for deduplication (strip audio extension)."""
+    name = display_name.strip()
+    lower = name.lower()
+    for ext in _DEDUPE_TITLE_EXTENSIONS:
+        token = f".{ext}"
+        if lower.endswith(token):
+            return name[: -len(token)].strip().lower()
+    return lower
+
+
+def title_key_sql(column: str = "display_name") -> str:
+    """SQL expression for normalized track title used in queries."""
+    cases = "\n".join(
+        f"WHEN LOWER({column}) LIKE '%.{ext}' "
+        f"THEN substr({column}, 1, length({column}) - {len(ext) + 1})"
+        for ext in _DEDUPE_TITLE_EXTENSIONS
+    )
+    return f"""LOWER(TRIM(
+        CASE
+            {cases}
+            ELSE {column}
+        END
+    ))"""
+
+
 @dataclass
 class ScannedTrack:
     path: Path
