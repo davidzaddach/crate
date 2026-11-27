@@ -32,3 +32,4 @@ packages = ["crate"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "crate/gui/assets" = "crate/gui/assets"
+"crate/gui/mobile_assets" = "crate/gui/mobile_assets"

@@ -1,0 +1,3 @@
+#!/bin/zsh
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+exec /bin/zsh /Users/david/Repositories/crate/Crate-Offline-Pilot.command

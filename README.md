@@ -22,10 +22,13 @@ uv run crate gui
 
 Features:
 - Empty state with macOS folder picker + import progress
-- Library table (Track, BPM, Key, Genre, Mood)
+- Library table (Track, BPM, Key, Genre, Mood, Notes, Date)
 - Sidebar filters (BPM range, Key, Genre chips, Mood chips, Favorites)
 - **Album Tracklists** — curate ordered beat lists per album
 - `+ Add to Tracklist` from Library — add beats directly to an album
+- **File actions** (selection bar): Save Tags, Rename Files, Save Changes, Remove Tags
+- **Inline rename** — click a track name to rename files on disk (WAV + MP3 pair)
+- Artist / Composer fields for tag writes (saved in GUI settings)
 - Bottom player (play/pause, seek, volume) via secure local HTTP server
 - Favorites stored in SQLite (`~/.crate/library.db`)
 
@@ -38,7 +41,9 @@ Filters query SQLite only — no analysis at browse time.
 3. Open **Albums** → view the ordered tracklist, play beats, drag to reorder
 4. Remove from album only removes the association — library files stay untouched
 
-A beat can belong to multiple albums. Audio files are never modified.
+A beat can belong to multiple albums. Removing from an album does not delete library files.
+
+Deleting a track from the Library moves files to Trash and removes them from all albums.
 
 ## CLI
 
@@ -47,6 +52,10 @@ uv run crate --help
 uv run crate scan ~/Music/Beats --limit 20
 uv run crate query --bpm-min 130 --genre trap
 uv run crate reanalyze --missing ml
+uv run crate save-tags --ids 1,2 --artist "Your Name"
+uv run crate rename-files --ids 1
+uv run crate rename-stem 1 "New Beat Title"
+uv run crate remove-tags --ids 1,2
 ```
 
 Database: `~/.crate/library.db`
@@ -90,7 +99,7 @@ docker compose run --rm --entrypoint /entrypoint.sh crate scan -- --limit 50
 ### Daten persistent
 
 - Library-DB + ML-Modelle: Docker-Volume `crate-data` (unter `/data` im Container)
-- Beats: nur lesend gemountet, Dateien werden nie verändert
+- Beats: nur lesend gemountet (File-Ops in Docker derzeit nicht vorgesehen)
 
 ### Mit Cursor (Dev Container)
 

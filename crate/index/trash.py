@@ -6,6 +6,11 @@ import sys
 from pathlib import Path
 
 
+def asd_path_for_audio(path: Path) -> Path:
+    """Return the Ableton Live analysis sidecar path for an audio file."""
+    return path.with_name(f"{path.name}.asd")
+
+
 def move_to_trash(path: Path) -> str | None:
     """Move a file to Trash (macOS) or delete it on unsupported platforms.
 

@@ -1,0 +1,4 @@
+#!/bin/zsh
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+cd /Users/david/Repositories/crate || exit 1
+exec .venv/bin/crate gui

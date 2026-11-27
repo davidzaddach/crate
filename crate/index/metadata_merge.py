@@ -41,6 +41,10 @@ def _apply_analysis(
 
 
 def _apply_tags(meta: TrackMetadata, tags: FileTags) -> None:
+    if tags.artist:
+        meta.artist = tags.artist
+    if tags.composer:
+        meta.composer = tags.composer
     if tags.bpm is not None and tags.bpm > 0:
         meta.bpm = tags.bpm
         meta.fields_from_tags.append("bpm")

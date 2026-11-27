@@ -9,9 +9,9 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-TrackPathResolver = Callable[[int], Path | None]
+TrackPathResolver = Callable[[int, str], Path | None]
 
-_AUDIO_ROUTE = re.compile(r"^/audio/(\d+)$")
+_AUDIO_ROUTE = re.compile(r"^/(audio|preview|instrumental)/(\d+)$")
 
 
 class _SecureAudioHandler(BaseHTTPRequestHandler):
@@ -23,8 +23,8 @@ class _SecureAudioHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        track_id = int(match.group(1))
-        file_path = self.resolver(track_id)
+        track_id = int(match.group(2))
+        file_path = self.resolver(track_id, match.group(1))
         if file_path is None or not file_path.is_file():
             self.send_error(404)
             return

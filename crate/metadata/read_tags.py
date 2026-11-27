@@ -8,6 +8,8 @@ from pathlib import Path
 
 @dataclass
 class FileTags:
+    artist: str = ""
+    composer: str = ""
     bpm: int | None = None
     key: str = ""
     scale: str = ""
@@ -81,6 +83,8 @@ def read_tags(audio_path: Path) -> FileTags:
 
         ext = audio_path.suffix.lower()
         raw: dict[str, str] = {
+            "artist": "",
+            "composer": "",
             "bpm": "",
             "key": "",
             "genre": "",
@@ -90,6 +94,10 @@ def read_tags(audio_path: Path) -> FileTags:
 
         if ext == ".mp3":
             t = audio.tags
+            if t.get("TPE1"):
+                raw["artist"] = str(t["TPE1"])
+            if t.get("TCOM"):
+                raw["composer"] = str(t["TCOM"])
             if t.get("TBPM"):
                 raw["bpm"] = str(t["TBPM"])
             if t.get("TKEY"):
@@ -104,6 +112,8 @@ def read_tags(audio_path: Path) -> FileTags:
 
         elif ext in {".flac", ".ogg", ".opus"}:
             t = audio.tags
+            raw["artist"] = t.get("ARTIST", [""])[0] if t.get("ARTIST") else ""
+            raw["composer"] = t.get("COMPOSER", [""])[0] if t.get("COMPOSER") else ""
             raw["bpm"] = t.get("BPM", [""])[0] if t.get("BPM") else ""
             raw["key"] = t.get("KEY", [""])[0] if t.get("KEY") else ""
             raw["genre"] = t.get("GENRE", [""])[0] if t.get("GENRE") else ""
@@ -114,6 +124,10 @@ def read_tags(audio_path: Path) -> FileTags:
 
         elif ext in {".m4a", ".mp4", ".aac"}:
             t = audio.tags
+            if t.get("\xa9ART"):
+                raw["artist"] = t["\xa9ART"][0]
+            if t.get("\xa9wrt"):
+                raw["composer"] = t["\xa9wrt"][0]
             if t.get("tmpo"):
                 raw["bpm"] = str(t["tmpo"][0])
             if t.get("\xa9gen"):
@@ -125,6 +139,8 @@ def read_tags(audio_path: Path) -> FileTags:
             if mood_tag:
                 raw["mood"] = bytes(mood_tag[0]).decode("utf-8", errors="ignore")
 
+        tags.artist = raw["artist"].strip()
+        tags.composer = raw["composer"].strip()
         tags.bpm = _parse_bpm(raw["bpm"])
         tags.key, tags.scale = _parse_key_scale(raw["key"])
         tags.genres = _split_list(raw["genre"]) if raw["genre"] else []

@@ -6,8 +6,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from crate.index.db import connect, upsert_track
-from crate.index.scanner import normalize_file_format, normalize_track_title
+from crate.index.db import (
+    FILE_CREATED_AT_DISK_MIGRATION_KEY,
+    _migrate_file_created_at,
+    connect,
+    upsert_track,
+)
+from crate.index.scanner import (
+    file_created_at_from_stat,
+    normalize_file_format,
+    normalize_track_title,
+    song_group_key,
+)
 from crate.models.track_metadata import TrackMetadata
 from crate.search.filter import QueryFilters, count_query_tracks, query_tracks
 
@@ -18,6 +28,8 @@ def _seed_track(
     *,
     bpm: int = 140,
     genres: list[str] | None = None,
+    moods: list[str] | None = None,
+    instruments: list[str] | None = None,
     format: str = "",
     file_mtime: float = 1.0,
 ) -> int:
@@ -29,7 +41,8 @@ def _seed_track(
         key="A",
         scale="minor",
         genres=genres or [],
-        moods=[],
+        moods=moods or [],
+        instruments=instruments or [],
         metadata_source="analysis",
     )
     upsert_track(conn, meta, file_mtime)
@@ -91,6 +104,59 @@ class FormatFilterTests(unittest.TestCase):
         filters = QueryFilters()
         self.assertEqual(count_query_tracks(self.conn, filters), 3)
 
+    def test_filter_by_name(self) -> None:
+        filters = QueryFilters(name="trap")
+        tracks = query_tracks(self.conn, filters)
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual({t.display_name for t in tracks}, {"trap1.wav", "trap2.mp3"})
+
+    def test_filter_by_name_matches_stem_without_extension(self) -> None:
+        filters = QueryFilters(name="trap1")
+        tracks = query_tracks(self.conn, filters)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].display_name, "trap1.wav")
+
+    def test_filter_by_name_matches_song_group_key(self) -> None:
+        _seed_track(self.conn, "/beats/boardbistro_140BPM_Amin.wav", bpm=140, genres=["Trap"])
+        filters = QueryFilters(name="boardbistro")
+        tracks = query_tracks(self.conn, filters)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].display_name, "boardbistro_140BPM_Amin.wav")
+
+
+class InstrumentFilterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = connect(Path(self.tmp.name) / "test.db")
+        _seed_track(
+            self.conn,
+            "/beats/piano.wav",
+            genres=["Hip Hop"],
+            instruments=["Piano"],
+        )
+        _seed_track(
+            self.conn,
+            "/beats/drums.wav",
+            genres=["Hip Hop"],
+            instruments=["Drums", "Bass"],
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_filter_by_instrument(self) -> None:
+        filters = QueryFilters(instrument="Piano")
+        tracks = query_tracks(self.conn, filters)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].display_name, "piano.wav")
+        self.assertEqual(tracks[0].instruments, ["Piano"])
+
+    def test_filter_by_shared_instrument(self) -> None:
+        filters = QueryFilters(instrument="Bass")
+        tracks = query_tracks(self.conn, filters)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].display_name, "drums.wav")
+
 
 class DedupeByTitleTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -108,11 +174,16 @@ class DedupeByTitleTests(unittest.TestCase):
             INSERT INTO tracks (
                 path, display_name, bpm, key, scale, genres, moods, instruments,
                 metadata_source, fields_from_tags, fields_from_analysis,
-                analysis_status, imported_at, file_mtime, format
+                analysis_status, imported_at, file_mtime, format, song_group_key
             ) VALUES (?, ?, 140, 'A', 'minor', '[]', '[]', '[]',
-                      'analysis', '[]', '[]', 'done', '2026-01-01', ?, 'mp3')
+                      'analysis', '[]', '[]', 'done', '2026-01-01', ?, 'mp3', ?)
             """,
-            ("/beats/My Beat.mp3", "My Beat.mp3", 1_800_000_000.0),
+            (
+                "/beats/My Beat.mp3",
+                "My Beat.mp3",
+                1_800_000_000.0,
+                song_group_key("My Beat.mp3"),
+            ),
         )
         conn.commit()
 
@@ -144,9 +215,33 @@ class SortFilterTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_sort_by_file_mtime_desc(self) -> None:
+    def test_sort_by_file_created_at_desc(self) -> None:
+        self.conn.execute(
+            "UPDATE tracks SET file_created_at = ? WHERE path = ?",
+            (1_700_000_000.0, "/beats/old.wav"),
+        )
+        self.conn.execute(
+            "UPDATE tracks SET file_created_at = ? WHERE path = ?",
+            (1_800_000_000.0, "/beats/new.mp3"),
+        )
+        self.conn.commit()
         tracks = query_tracks(
-            self.conn, QueryFilters(sort_by="file_mtime", sort_dir="desc")
+            self.conn, QueryFilters(sort_by="file_created_at", sort_dir="desc")
+        )
+        self.assertEqual([t.display_name for t in tracks], ["new.mp3", "old.wav"])
+
+    def test_sort_by_imported_at_alias_uses_file_created_at(self) -> None:
+        self.conn.execute(
+            "UPDATE tracks SET file_created_at = ? WHERE path = ?",
+            (1_700_000_000.0, "/beats/old.wav"),
+        )
+        self.conn.execute(
+            "UPDATE tracks SET file_created_at = ? WHERE path = ?",
+            (1_800_000_000.0, "/beats/new.mp3"),
+        )
+        self.conn.commit()
+        tracks = query_tracks(
+            self.conn, QueryFilters(sort_by="imported_at", sort_dir="desc")
         )
         self.assertEqual([t.display_name for t in tracks], ["new.mp3", "old.wav"])
 
@@ -155,6 +250,29 @@ class SortFilterTests(unittest.TestCase):
             self.conn, QueryFilters(sort_by="display_name", sort_dir="asc")
         )
         self.assertEqual([t.display_name for t in tracks], ["new.mp3", "old.wav"])
+
+
+class FileCreatedAtMigrationTests(unittest.TestCase):
+    def test_migration_reads_birthtime_from_disk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "test.db"
+            audio = tmp_path / "beat.wav"
+            audio.write_bytes(b"RIFF" + b"\x00" * 40)
+            expected = file_created_at_from_stat(audio.stat())
+
+            conn = connect(db_path)
+            _seed_track(conn, str(audio), file_mtime=audio.stat().st_mtime)
+            conn.execute("UPDATE tracks SET file_created_at = file_mtime")
+            conn.execute(
+                "DELETE FROM app_settings WHERE key = ?",
+                (FILE_CREATED_AT_DISK_MIGRATION_KEY,),
+            )
+            conn.commit()
+
+            _migrate_file_created_at(conn)
+            row = conn.execute("SELECT file_created_at FROM tracks").fetchone()
+            self.assertEqual(float(row["file_created_at"]), expected)
 
 
 if __name__ == "__main__":

@@ -207,6 +207,128 @@ def reanalyze(
         console.print(f"  [dim]Database: {get_db_path()}[/dim]")
 
 
+def _parse_track_ids(ids: str) -> list[int]:
+    parts = [part.strip() for part in ids.split(",") if part.strip()]
+    if not parts:
+        raise typer.BadParameter("Provide at least one track ID")
+    return [int(part) for part in parts]
+
+
+def _tag_meta_options(
+    artist: str | None, composer: str | None
+) -> dict[str, str] | None:
+    meta: dict[str, str] = {}
+    if artist and artist.strip():
+        meta["artist"] = artist.strip()
+    if composer and composer.strip():
+        meta["composer"] = composer.strip()
+    return meta or None
+
+
+@app.command("save-tags")
+def save_tags_cmd(
+    ids: str = typer.Option(..., "--ids", help="Comma-separated track IDs"),
+    artist: str | None = typer.Option(None, "--artist"),
+    composer: str | None = typer.Option(None, "--composer"),
+) -> None:
+    """Write BPM, key, genre, mood, and instruments tags to audio files."""
+    from crate.index.db import connect, get_db_path
+    from crate.index.file_apply import save_tags_to_files
+
+    track_ids = _parse_track_ids(ids)
+    conn = connect(get_db_path())
+    result = save_tags_to_files(
+        conn, track_ids, tag_meta=_tag_meta_options(artist, composer)
+    )
+    console.print(
+        f"Tagged {result['tagged']} file(s)"
+        + (f", skipped {result['skipped']}" if result.get("skipped") else "")
+    )
+    for error in result.get("errors") or []:
+        console.print(f"  [yellow]{error}[/yellow]")
+    if not result.get("tagged") and result.get("errors"):
+        raise typer.Exit(code=1)
+
+
+@app.command("rename-files")
+def rename_files_cmd(
+    ids: str = typer.Option(..., "--ids", help="Comma-separated track IDs"),
+) -> None:
+    """Rename files to include BPM and key in the filename."""
+    from crate.index.db import connect, get_db_path
+    from crate.index.file_apply import rename_track_files
+
+    track_ids = _parse_track_ids(ids)
+    conn = connect(get_db_path())
+    result = rename_track_files(conn, track_ids)
+    console.print(f"Renamed {result['renamed']} file(s)")
+    for error in result.get("errors") or []:
+        console.print(f"  [yellow]{error}[/yellow]")
+    if not result.get("renamed") and result.get("errors"):
+        raise typer.Exit(code=1)
+
+
+@app.command("save-changes")
+def save_changes_cmd(
+    ids: str = typer.Option(..., "--ids", help="Comma-separated track IDs"),
+    artist: str | None = typer.Option(None, "--artist"),
+    composer: str | None = typer.Option(None, "--composer"),
+) -> None:
+    """Write tags and rename files (BPM/key suffix)."""
+    from crate.index.db import connect, get_db_path
+    from crate.index.file_apply import save_changes_to_files
+
+    track_ids = _parse_track_ids(ids)
+    conn = connect(get_db_path())
+    result = save_changes_to_files(
+        conn, track_ids, tag_meta=_tag_meta_options(artist, composer)
+    )
+    console.print(
+        f"Tagged {result['tagged']}, renamed {result['renamed']}"
+        + (f", skipped {result['skipped']}" if result.get("skipped") else "")
+    )
+    for error in result.get("errors") or []:
+        console.print(f"  [yellow]{error}[/yellow]")
+    if not result.get("tagged") and not result.get("renamed") and result.get("errors"):
+        raise typer.Exit(code=1)
+
+
+@app.command("remove-tags")
+def remove_tags_cmd(
+    ids: str = typer.Option(..., "--ids", help="Comma-separated track IDs"),
+) -> None:
+    """Remove metadata tags from audio files."""
+    from crate.index.db import connect, get_db_path
+    from crate.index.file_apply import remove_tags_from_files
+
+    track_ids = _parse_track_ids(ids)
+    conn = connect(get_db_path())
+    result = remove_tags_from_files(conn, track_ids)
+    console.print(f"Removed tags from {result['removed']} file(s)")
+    for error in result.get("errors") or []:
+        console.print(f"  [yellow]{error}[/yellow]")
+    if not result.get("removed") and result.get("errors"):
+        raise typer.Exit(code=1)
+
+
+@app.command("rename-stem")
+def rename_stem_cmd(
+    track_id: int = typer.Argument(..., help="Track ID"),
+    stem: str = typer.Argument(..., help="New filename without extension"),
+) -> None:
+    """Manually rename a track (and its WAV/MP3 pair) on disk."""
+    from crate.index.db import connect, get_db_path
+    from crate.index.file_apply import manual_rename_track_stem
+
+    conn = connect(get_db_path())
+    result = manual_rename_track_stem(conn, [track_id], stem)
+    console.print(f"Renamed {result['renamed']} file(s)")
+    for error in result.get("errors") or []:
+        console.print(f"  [yellow]{error}[/yellow]")
+    if not result.get("renamed") and result.get("errors"):
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def gui() -> None:
     """Open the Crate library UI."""

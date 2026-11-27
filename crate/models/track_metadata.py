@@ -15,6 +15,8 @@ class TrackMetadata:
     key: str = ""
     scale: str = ""
     key_strength: float | None = None
+    artist: str = ""
+    composer: str = ""
     genres: list[str] = field(default_factory=list)
     moods: list[str] = field(default_factory=list)
     instruments: list[str] = field(default_factory=list)

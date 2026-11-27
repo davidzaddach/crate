@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="logo.png" type="image/png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="stylesheet" href="app.css?v=119">
+  <title>Crate</title>
+</head>
+<body>
+  <div class="mobile-top">
+  <header><div class="mobile-brand"><img src="logo.png" alt="Crate"><strong>Crate</strong></div><button id="keep-display-awake" type="button" aria-pressed="false" aria-label="Display wach halten" title="Display wach halten"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 17c0-3-3.5-4-3.5-8a6.5 6.5 0 0 1 13 0c0 4-3.5 5-3.5 8zM9.5 20h5M11 23h2"/></svg></button><button id="reload" type="button" aria-label="Mit Mac abgleichen">↻</button></header>
+  <div class="sync-status-row">
+    <p id="sync-status" role="status" hidden></p>
+    <button id="dismiss-sync-status" type="button" aria-label="Statusmeldung schließen">×</button>
+  </div>
+  <nav><button class="tab" data-view="library">Library</button><button class="tab active" data-view="playlists">Playlists</button></nav>
+  </div>
+  <main>
+    <section id="library-view" hidden><input id="search" type="search" placeholder="Library durchsuchen …"><div id="tracks"></div></section>
+    <section id="playlists-view"><div id="playlists"></div></section>
+  </main>
+  <footer>
+    <div id="now-playing">Noch kein Song ausgewählt</div>
+    <div class="player-controls">
+      <button id="shuffle" class="seek-button" aria-label="Zufallswiedergabe" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c5 0 6 12 14 12h2m-4-4 4 4-4 4M3 18h2c5 0 6-12 14-12h2m-4-4 4 4-4 4"/></svg></button>
+      <button id="prev" class="seek-button skip-button" aria-label="Vorheriger Song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM19 5v14l-11-7z"/></svg></button>
+      <button id="play-pause" class="primary" aria-label="Wiedergabe">▶</button>
+      <button id="next" class="seek-button skip-button" aria-label="Nächster Song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5v14l11-7z"/></svg></button>
+      <button id="repeat" class="seek-button" aria-label="Wiederholen: aus" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V8a3 3 0 0 1 3-3h14m-4-4 4 4-4 4m5 4v3a3 3 0 0 1-3 3H4m4-4-4 4 4 4"/></svg><small aria-hidden="true" hidden>1</small></button>
+    </div>
+    <div class="player-progress"><span id="current-time">0:00</span><input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Wiedergabeposition"><span id="duration">0:00</span></div>
+    <audio id="audio" crossorigin="anonymous" preload="metadata"></audio>
+  </footer>
+  <div id="comment-modal" class="modal hidden">
+    <div class="modal-card">
+      <input id="comment-name" type="text" aria-label="Songtitel" autocomplete="off" required>
+      <div class="comment-player">
+        <div class="comment-player-controls">
+          <button id="comment-play" class="primary" aria-label="Wiedergabe">▶</button>
+          <button id="comment-loop" aria-label="Diesen Song wiederholen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V8a3 3 0 0 1 3-3h14m-4-4 4 4-4 4m5 4v3a3 3 0 0 1-3 3H4m4-4-4 4 4 4"/></svg><small aria-hidden="true">1</small></button>
+        </div>
+        <div class="comment-player-progress">
+          <span id="comment-current-time">0:00</span>
+          <input id="comment-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Wiedergabeposition" disabled>
+          <span id="comment-duration">0:00</span>
+        </div>
+      </div>
+      <div id="comment-version-row" role="group" aria-label="Songversion">
+        <button id="comment-mp3" type="button" aria-pressed="true">MP3</button>
+        <button id="comment-beat" type="button" aria-pressed="false">Beat</button>
+      </div>
+      <textarea id="comment-text" rows="5" placeholder="Kommentar …"></textarea>
+      <div class="modal-actions"><button id="comment-cancel">Abbrechen</button><button id="comment-save" class="primary">Speichern</button></div>
+    </div>
+  </div>
+  <script src="app.js?v=119"></script>
+</body>
+</html>

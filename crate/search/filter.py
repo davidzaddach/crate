@@ -10,19 +10,25 @@ from crate.index.scanner import title_key_sql
 
 SORT_COLUMNS = {
     "display_name": "display_name COLLATE NOCASE",
-    "file_mtime": "file_mtime",
+    "file_created_at": "file_created_at",
+    "imported_at": "file_created_at",  # legacy GUI settings alias
+    "file_mtime": "file_created_at",  # legacy GUI settings alias
 }
 
 
 @dataclass
 class QueryFilters:
+    name: str | None = None
     bpm_min: int | None = None
     bpm_max: int | None = None
     key: str | None = None
     scale: str | None = None
     genre: str | None = None
     mood: str | None = None
+    instrument: str | None = None
     format: str | None = None
+    album_id: int | None = None
+    unassigned: bool | None = None
     missing: str | None = None
     favorite: bool | None = None
     sort_by: str | None = None
@@ -39,16 +45,23 @@ class TrackRow:
     key_full: str
     genres: list[str]
     moods: list[str]
+    instruments: list[str]
     metadata_source: str
     path: str
     format: str = ""
     file_mtime: float | None = None
+    file_created_at: float | None = None
     favorite: bool = False
     notes: str = ""
+    artist: str = ""
+    composer: str = ""
     formats: list[str] | None = None
+    fields_from_tags: list[str] | None = None
+    albums: list[str] | None = None
 
 
 _DEDUPE_ORDER = """
+    file_missing,
     CASE LOWER(format) WHEN 'wav' THEN 0 WHEN 'mp3' THEN 1 ELSE 2 END,
     file_mtime DESC,
     id DESC
@@ -69,6 +82,14 @@ def parse_key_option(value: str) -> tuple[str | None, str | None]:
 def _build_where(filters: QueryFilters) -> tuple[str, list[object]]:
     clauses: list[str] = []
     params: list[object] = []
+
+    if filters.name:
+        term = filters.name.lower()
+        title_expr = title_key_sql("display_name")
+        clauses.append(
+            f"({title_expr} LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(song_group_key) LIKE ?)"
+        )
+        params.extend([f"%{term}%", f"%{term}%", f"%{term}%"])
 
     if filters.bpm_min is not None:
         clauses.append("bpm >= ?")
@@ -96,9 +117,37 @@ def _build_where(filters: QueryFilters) -> tuple[str, list[object]]:
         clauses.append("LOWER(moods) LIKE ?")
         params.append(f"%{filters.mood.lower()}%")
 
+    if filters.instrument:
+        clauses.append("LOWER(instruments) LIKE ?")
+        params.append(f"%{filters.instrument.lower()}%")
+
     if filters.format:
-        clauses.append("LOWER(format) = LOWER(?)")
+        clauses.append("file_missing = 0 AND LOWER(format) = LOWER(?)")
         params.append(filters.format)
+
+    if filters.unassigned is True:
+        clauses.append(
+            """
+            song_group_key NOT IN (
+                SELECT DISTINCT t.song_group_key
+                FROM album_tracks at
+                JOIN tracks t ON t.id = at.track_id
+                WHERE t.song_group_key != ''
+            )
+            """
+        )
+    elif filters.album_id is not None:
+        clauses.append(
+            """
+            song_group_key IN (
+                SELECT DISTINCT t.song_group_key
+                FROM album_tracks at
+                JOIN tracks t ON t.id = at.track_id
+                WHERE at.album_id = ?
+            )
+            """
+        )
+        params.append(filters.album_id)
 
     if filters.missing == "bpm":
         clauses.append("(bpm IS NULL OR bpm <= 0)")
@@ -108,6 +157,8 @@ def _build_where(filters: QueryFilters) -> tuple[str, list[object]]:
         clauses.append("(genres IS NULL OR genres = '[]')")
     elif filters.missing == "mood":
         clauses.append("(moods IS NULL OR moods = '[]')")
+    elif filters.missing == "instruments":
+        clauses.append("(instruments IS NULL OR instruments = '[]')")
 
     if filters.favorite is True:
         clauses.append("favorite = 1")
@@ -125,14 +176,13 @@ def _build_order(filters: QueryFilters) -> str:
 
 def count_query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> int:
     where, params = _build_where(filters)
-    title_key = title_key_sql("display_name")
     row = conn.execute(
         f"""
         SELECT COUNT(*) AS c FROM (
-            SELECT {title_key} AS title_key
+            SELECT song_group_key
             FROM tracks
             {where}
-            GROUP BY title_key
+            GROUP BY song_group_key
         )
         """,
         params,
@@ -142,6 +192,8 @@ def count_query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> int:
 
 def _parse_formats(row: sqlite3.Row) -> list[str]:
     raw = row["formats"] if "formats" in row.keys() else ""
+    if not raw and "formats" in row.keys():
+        return []
     if not raw:
         fmt = (row["format"] or "").upper()
         return [fmt] if fmt else []
@@ -164,18 +216,33 @@ def row_to_track(row: sqlite3.Row) -> TrackRow:
     return TrackRow(
         id=int(row["id"]),
         display_name=row["display_name"],
+        artist=row["artist"] or "",
+        composer=row["composer"] or "",
         bpm=row["bpm"],
         key_full=key_full,
         genres=json.loads(row["genres"] or "[]"),
         moods=json.loads(row["moods"] or "[]"),
+        instruments=json.loads(row["instruments"] or "[]"),
         metadata_source=row["metadata_source"],
         path=row["path"],
         format=row["format"] or "",
         file_mtime=float(row["file_mtime"]) if row["file_mtime"] is not None else None,
+        file_created_at=float(row["file_created_at"])
+        if row["file_created_at"] is not None
+        else None,
         favorite=bool(row["favorite"]),
         notes=row["notes"] or "",
         formats=formats,
+        fields_from_tags=json.loads(row["fields_from_tags"] or "[]"),
+        albums=_parse_album_labels(row),
     )
+
+
+def _parse_album_labels(row: sqlite3.Row) -> list[str]:
+    raw = row["album_labels"] if "album_labels" in row.keys() else ""
+    if not raw:
+        return []
+    return [part.strip() for part in str(raw).split("\x1f") if part.strip()]
 
 
 def query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> list[TrackRow]:
@@ -184,23 +251,37 @@ def query_tracks(conn: sqlite3.Connection, filters: QueryFilters) -> list[TrackR
     offset_sql = f"OFFSET {int(filters.offset)}" if filters.offset else ""
 
     order = _build_order(filters)
-    title_key = title_key_sql("display_name")
-    title_key_tracks = title_key_sql("tracks.display_name")
-    title_key_t2 = title_key_sql("t2.display_name")
     sql = f"""
-        SELECT id, path, display_name, bpm, key, scale, genres, moods,
-               metadata_source, format, file_mtime, favorite, notes, formats
+        SELECT id, path, display_name, artist, composer, bpm, key, scale, genres, moods, instruments,
+               metadata_source, format, file_mtime, file_created_at, favorite, notes, formats,
+               fields_from_tags, album_labels
         FROM (
-            SELECT id, path, display_name, bpm, key, scale, genres, moods,
-                   metadata_source, format, file_mtime, favorite, notes,
+            SELECT id, path, display_name, artist, composer, bpm, key, scale, genres, moods, instruments,
+                   metadata_source, format, file_mtime, file_created_at, favorite, notes,
+                   fields_from_tags,
                    (
                        SELECT GROUP_CONCAT(DISTINCT UPPER(t2.format))
                        FROM tracks t2
-                       WHERE {title_key_t2} = {title_key_tracks}
-                         AND t2.format != ''
+                       WHERE t2.song_group_key = tracks.song_group_key
+                         AND t2.format != '' AND t2.file_missing = 0
                    ) AS formats,
+                   (
+                       SELECT GROUP_CONCAT(label, char(31))
+                       FROM (
+                           SELECT DISTINCT
+                               CASE
+                                   WHEN TRIM(COALESCE(a.artist, '')) != ''
+                                       THEN a.artist || ' — ' || a.name
+                                   ELSE a.name
+                               END AS label
+                           FROM album_tracks at
+                           JOIN tracks t_al ON t_al.id = at.track_id
+                           JOIN albums a ON a.id = at.album_id
+                           WHERE t_al.song_group_key = tracks.song_group_key
+                       )
+                   ) AS album_labels,
                    ROW_NUMBER() OVER (
-                       PARTITION BY {title_key}
+                       PARTITION BY song_group_key
                        ORDER BY {_DEDUPE_ORDER}
                    ) AS _rn
             FROM tracks
